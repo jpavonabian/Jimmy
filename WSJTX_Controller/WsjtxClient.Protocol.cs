@@ -1064,6 +1064,16 @@ namespace WSJTX_Controller
                     {
                         DebugOutput($"{nl}{Time()} WSJT-X event, Tx enable change confirmed, txEnabled:{txEnabled} (was {lastTxEnabled}) cqPaused:{cqPaused} txMode:{txMode}");
                         lastTxEnabled = txEnabledConf;
+
+                        //WSJT-X dropped Tx while Jimmy still believed it was enabled, and the
+                        //operator did not do it -- TxHaltClk and TxEnableClk arrive with this same
+                        //status and are handled above. Left unhandled Jimmy hangs on the call in
+                        //progress: see HandleUnsolicitedTxHalt.
+                        if (!txEnabledConf && txEnabled && !smsg.TxHaltClk && !smsg.TxEnableClk)
+                        {
+                            DebugOutput($"{spacer}unsolicited Tx halt by WSJT-X, txEnabled:{txEnabled} wsjtxTxEnableButton:{wsjtxTxEnableButton} callInProg:'{callInProg}'");
+                            HandleUnsolicitedTxHalt();
+                        }
                     }
 
                     //**********************************************

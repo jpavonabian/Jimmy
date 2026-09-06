@@ -920,6 +920,54 @@ def scenario_busy_station(sock, v):
         "W7NEXT", "AR56: the waiting station was not promoted, so nothing timed out")
 
 
+def scenario_wsjtx_drops_tx(sock, v):
+    """WSJT-X turning Tx off behind Jimmy's back must not strand the call in progress.
+
+    Reproduces 2026-09-06: the LoTW upload command (cmd:16) makes WSJT-X clear its DX
+    call and drop Tx even in mid-QSO. Jimmy kept believing Tx was enabled, so it waited
+    for a transmission WSJT-X would never make -- no Tx start/end events, so the repeat
+    count could not advance and the call could not time out. Fourteen minutes of silence
+    with a full queue, ended only by the operator selecting a call by hand.
+
+    The status carries no TxHaltClk and no TxEnableClk: the operator did not do this, so
+    neither of the two paths that already resync Jimmy's belief was reached.
+    """
+    JR.send(sock,
+            "CQ from the station Jimmy will be calling: CQ W7DROP EM63",
+            "Top of the queue, so it is the one auto-selected",
+            JR.build_enqueue("CQ W7DROP EM63", since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_contains(
+                "W7DROP", "AR56: first station admitted"))
+
+    drive_decode_cycle(sock)
+    v.check_queue_not_contains(
+        "W7DROP", "AR57: first station auto-selected and now the call in progress")
+
+    # Establish WSJT-X's Tx-enabled state as true, matching what it reports once Jimmy
+    # has enabled Tx to call the station. Without this the drop below is not a change.
+    sock.sendto(JR.build_status(tx_enabled=True), (JR.JIMMY_HOST, JR.JIMMY_PORT))
+    time.sleep(1.5)
+
+    JR.send(sock,
+            "CQ from a second station: CQ W7AFTER EM63",
+            "Queued behind the call in progress, and the one Jimmy should move on to",
+            JR.build_enqueue("CQ W7AFTER EM63", since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_contains(
+                "W7AFTER", "AR58: second station queued while the first is worked"))
+
+    # WSJT-X drops Tx on its own: no halt click, no Enable Tx button click.
+    print("        (WSJT-X drops Tx with no operator click...)")
+    sock.sendto(JR.build_status(tx_enabled=False), (JR.JIMMY_HOST, JR.JIMMY_PORT))
+    time.sleep(1.5)
+
+    drive_decode_cycle(sock)
+
+    check_status_contains_nospace(
+        v, "W7AFTER", "AR59: stranded call released, waiting station now being worked")
+    v.check_queue_not_contains(
+        "W7AFTER", "AR60: the waiting station left the queue as the new call in progress")
+
+
 SCENARIOS = [
     ("open", "mode on, no filters -- replies to everyone",
      {}, scenario_open),
@@ -966,6 +1014,8 @@ SCENARIOS = [
      {}, scenario_stalled_slot),
     ("busy-station", "mode on -- overs to a busy station do not spend retries",
      {}, scenario_busy_station),
+    ("wsjtx-drops-tx", "mode on -- WSJT-X dropping Tx unasked does not strand the call",
+     {}, scenario_wsjtx_drops_tx),
 ]
 
 

@@ -508,7 +508,7 @@ def build_heartbeat():
 
 
 def build_status(check="", tx_halt_clk=False, tx_enable_button=False, tx_enable_clk=False,
-                 decoding=False, transmitting=False, last_tx_msg=""):
+                 decoding=False, transmitting=False, last_tx_msg="", tx_enabled=False):
     # TxFirst=False → Jimmy transmits in odd periods, receives in even.
     # SinceMidnight=0ms in decode messages (even period) matches this.
     #
@@ -521,6 +521,12 @@ def build_status(check="", tx_halt_clk=False, tx_enable_button=False, tx_enable_
     # eventually run ProcessDecodes -- the transmit-decision path, which nothing
     # else in this file reaches. Defaults to False so every existing test sends
     # exactly the bytes it did before.
+    #
+    # tx_enabled is WSJT-X's own "transmit is enabled right now" flag, which Jimmy
+    # tracks separately from its own belief about whether it asked for Tx. Toggling it
+    # true then false with no click flag set is WSJT-X dropping Tx behind Jimmy's back
+    # -- what the LoTW upload command does mid-QSO. Defaults to False, the value every
+    # existing test sent before it was a parameter.
     #
     # transmitting drives ProcessTxStart/ProcessTxEnd the same way, and last_tx_msg
     # is what Jimmy reads back as the message it just sent. Together they let a test
@@ -535,7 +541,7 @@ def build_status(check="", tx_halt_clk=False, tx_enable_button=False, tx_enable_
         _qstr("") +              # DX call
         _qstr("-05") +           # Report
         _qstr("FT8") +           # Tx mode
-        _flag(False) +           # Tx enabled
+        _flag(tx_enabled) +      # Tx enabled
         _flag(transmitting) +    # Transmitting
         _flag(decoding) +        # Decoding
         _u32(1500) +             # Rx DF

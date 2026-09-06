@@ -754,6 +754,34 @@ namespace WSJTX_Controller
             DebugOutput($"{Time()} HandleUnsolicitedTxResume, callInProg:'{callInProg}' cqPaused:{cqPaused} txMode:{txMode}");
         }
 
+        // The mirror of HandleUnsolicitedTxResume: WSJT-X turned Tx off without Jimmy
+        // asking for it, and without the operator clicking Halt Tx or the Enable Tx
+        // button (both arrive as their own flags and are handled at the call site).
+        // Seen when a command Jimmy itself sends has that side effect -- the LoTW
+        // upload (cmd:16) clears WSJT-X's DX call and drops Tx even in mid-QSO.
+        //
+        // Syncing the belief is not enough on its own. With Tx off WSJT-X sends no
+        // further Tx start / Tx end events, so xmitCycleCount can never advance, the
+        // call in progress can never time out, and Jimmy waits for a transmission that
+        // cannot happen. Observed on air 2026-09-06: 14 minutes of silence holding
+        // IW9FRA while five stations sat in the queue, until the operator picked a call
+        // by hand.
+        //
+        // restartQueue is the existing "abandon this call and re-pick next decode
+        // phase" flag: ProcessDecodes clears callInProg, sets txTimeout, and then either
+        // selects the next station, resumes CQ, or idles in Listen -- each of which
+        // re-enables Tx through the normal path. Nothing is lost: the station returns to
+        // the queue on its next decode like any other.
+        private void HandleUnsolicitedTxHalt()
+        {
+            txEnabled = false;       //sync belief -- WSJT-X dropped Tx, not Jimmy
+            if (opMode != OpModes.ACTIVE) return;
+
+            restartQueue = true;
+            StartStatusTimer();
+            DebugOutput($"{Time()} HandleUnsolicitedTxHalt, callInProg:'{callInProg}' restartQueue:{restartQueue} cqPaused:{cqPaused} txMode:{txMode}");
+        }
+
         public void RankMethodIdxChanged(int idx)
         {
             Ranker.RankMethodIdxChanged(idx);
