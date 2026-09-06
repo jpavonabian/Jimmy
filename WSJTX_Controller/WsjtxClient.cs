@@ -1384,6 +1384,30 @@ namespace WSJTX_Controller
             if (commConfirmed && myCall != null && supportedModes.Contains(mode) && specOp == 0 && opMode == OpModes.START && (!ctrl.freqCheckBox.Checked || !_requireOffsetForActive || (oddOffset > 0 || evenOffset > 0)))
             {
                 opMode = OpModes.ACTIVE;
+
+                // Test-only: let the replay suite start a scenario in Call CQ mode.
+                //
+                // Startup txMode is deliberately not a persisted setting, so the suite used to
+                // reach Call CQ by synthesising a real Alt+C keystroke. That needs Jimmy's window
+                // in the foreground, so it stole the operator's focus four times per run and made
+                // the machine unusable for the length of a suite -- and synthetic keystrokes are
+                // undeliverable on the private Win32 desktop the suite now runs each Jimmy on.
+                //
+                // TxModeChanged is the same call Alt+C ends up making (Controller.ProcessCmdKey ->
+                // cqModeButton_Click), at the same point in the session: Alt+C is refused until
+                // ConnectedToWsjtx(), and opMode is ACTIVE here already, which is what the
+                // CALL_CQ branch inside TxModeChanged tests for.
+                //
+                // Gated by TestModeGuard -- the JIMMY_TEST_DB_PATH signal that already isolates
+                // the logbook and blocks every outbound service call. Never read in a normal run.
+                if (TestModeGuard.IsTestMode
+                    && txMode != TxModes.CALL_CQ
+                    && Environment.GetEnvironmentVariable("JIMMY_TEST_TX_MODE") == "CALL_CQ")
+                {
+                    DebugOutput($"{spacer}CheckActive, JIMMY_TEST_TX_MODE=CALL_CQ, starting in Call CQ mode");
+                    TxModeChanged(TxModes.CALL_CQ);
+                }
+
                 if (txMode == TxModes.LISTEN)
                 {
                     Pause(true, false);

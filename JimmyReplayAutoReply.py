@@ -25,7 +25,6 @@ USAGE:
   run_autoreply_replay_tests.bat        (do not call this script directly)
 """
 
-import ctypes
 import datetime
 import os
 import socket
@@ -36,6 +35,7 @@ import time
 
 import JimmyReplay as JR
 import JimmyReplaySeed as JRS
+import JimmyTestDesktop as JTD
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 JIMMY_EXE = os.path.join(SCRIPT_DIR, "WSJTX_Controller", "bin", "Debug", "Jimmy.exe")
@@ -75,9 +75,27 @@ def seed_ini(scenario, overrides):
     return JRS.seed_ini(dest, merged)
 
 
-def launch_jimmy(ini_path):
+# Scenarios that must run in Call CQ mode rather than the Listen default.
+#
+# Startup txMode is not a persisted setting, so this used to be reached by
+# synthesising Alt+C into Jimmy's window -- which required stealing the
+# operator's focus, and cannot work at all on the private desktop the suite now
+# runs on. WsjtxClient.CheckActive reads JIMMY_TEST_TX_MODE instead, under the
+# same TestModeGuard that already isolates the logbook, and makes the same
+# TxModeChanged call Alt+C ended up making.
+CALL_CQ_SCENARIOS = {
+    "auto-select-call-cq",
+    "resume-cq",
+    "filtered-caller-cq",
+    "accepted-caller-cq",
+}
+
+
+def launch_jimmy(ini_path, scenario=None):
     env = dict(os.environ)
     env["JIMMY_TEST_INI_PATH"] = ini_path
+    if scenario in CALL_CQ_SCENARIOS:
+        env["JIMMY_TEST_TX_MODE"] = "CALL_CQ"
     return subprocess.Popen([JIMMY_EXE], cwd=os.path.dirname(JIMMY_EXE), env=env)
 
 
@@ -115,7 +133,7 @@ def run_scenario(scenario, description, overrides, body):
 
     ini = seed_ini(scenario, overrides)
     print(f"  Settings: {ini}")
-    proc = launch_jimmy(ini)
+    proc = launch_jimmy(ini, scenario)
     sock = None
     try:
         v = wait_for_verifier()
@@ -261,119 +279,19 @@ def drive_decode_cycle(sock, settle=20.0):
     time.sleep(settle)
 
 
-# ── Win32 keystroke injection ────────────────────────────────────────────────
-# txMode is deliberately not persisted in the INI ("always defaults to LISTEN"),
-# so seeding a settings file cannot put Jimmy in Call CQ mode. The only way in is
-# the Alt+C hotkey, which is a ProcessCmdKey override and needs real keyboard
-# input to the focused window.
-_WM_SYSKEYDOWN = 0x0104
-_WM_SYSKEYUP = 0x0105
-_VK_MENU = 0x12
-_KEYEVENTF_KEYUP = 0x0002
-_SCAN_CODES = {"C": 0x2E}
-
-
-def force_foreground(hwnd):
-    """Bring Jimmy's window to the foreground.
-
-    A bare SetForegroundWindow from a background process is refused by Windows'
-    foreground lock. Attaching our input queue to the current foreground thread
-    first lifts that -- the same AttachThreadInput dance Jimmy itself uses in
-    Controller.cs.
-    """
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    if user32.GetForegroundWindow() == hwnd:
-        return True
-
-    # Whether a plain SetForegroundWindow is granted depends on which process
-    # currently owns the foreground, so this tries progressively harder rather
-    # than assuming one trick works everywhere.
-    def attempt(fn):
-        fg = user32.GetForegroundWindow()
-        cur_tid = kernel32.GetCurrentThreadId()
-        fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
-        attached = False
-        if fg_tid and fg_tid != cur_tid:
-            attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
-        try:
-            fn()
-        finally:
-            if attached:
-                user32.AttachThreadInput(cur_tid, fg_tid, False)
-        time.sleep(0.6)
-        return user32.GetForegroundWindow() == hwnd
-
-    # Drop the foreground lock timeout first (SPI_SETFOREGROUNDLOCKTIMEOUT=0x2001,
-    # SPIF_SENDCHANGE=2); harmless if it fails.
-    try:
-        user32.SystemParametersInfoW(0x2001, 0, ctypes.c_void_p(0), 2)
-    except Exception:
-        pass
-
-    if attempt(lambda: (user32.ShowWindow(hwnd, 9), user32.SetForegroundWindow(hwnd))):
-        return True
-    if attempt(lambda: user32.SwitchToThisWindow(hwnd, True)):
-        return True
-    # Last resort: a minimize/restore round trip usually grants foreground.
-    if attempt(lambda: (user32.ShowWindow(hwnd, 6), time.sleep(0.2),
-                        user32.ShowWindow(hwnd, 9), user32.SetForegroundWindow(hwnd))):
-        return True
-    return False
-
-
-def send_alt_key(hwnd, char):
-    """Synthesise a real Alt+<char>.
-
-    Posting WM_SYSKEYDOWN is not enough: WinForms builds ProcessCmdKey's keyData
-    as the message's virtual key OR'd with ModifierKeys, and ModifierKeys reads
-    the live keyboard state via GetKeyState. A posted message leaves Alt unset,
-    so the hotkey arrives as a bare 'C' and matches nothing.
-    """
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    if not force_foreground(hwnd):
-        return False
-    scan = _SCAN_CODES[char]
-    user32.keybd_event(_VK_MENU, 0x38, 0, 0)
-    time.sleep(0.05)
-    user32.keybd_event(ord(char), scan, 0, 0)
-    time.sleep(0.05)
-    user32.keybd_event(ord(char), scan, _KEYEVENTF_KEYUP, 0)
-    time.sleep(0.05)
-    user32.keybd_event(_VK_MENU, 0x38, _KEYEVENTF_KEYUP, 0)
-    time.sleep(1.0)
-    return True
-
-
-def switch_to_call_cq(v, attempts=3):
-    """Alt+C. Returns True if Jimmy's status confirms Call CQ mode.
-
-    Retried: whether the foreground grab is granted depends on what else is
-    fighting for focus at that instant, and a silently missed switch would leave
-    a Call CQ scenario asserting nothing.
-    """
-    for attempt in range(attempts):
-        if not send_alt_key(v._jhwnd, "C"):
-            print(f"        (foreground grab failed, attempt {attempt + 1}/{attempts})")
-            time.sleep(1.0)
-            continue
-        for _ in range(10):
-            if "cq mode" in v.status_text().lower():
-                return True
-            time.sleep(0.5)
-        print(f"        (Alt+C did not take, attempt {attempt + 1}/{attempts})")
-    return False
-
-
 def require_call_cq(v, label):
-    """Switch to Call CQ, or FAIL the scenario.
+    """Assert Jimmy really came up in Call CQ mode, or FAIL the scenario.
 
-    Reporting a failure rather than returning quietly matters: a scenario that
-    skips its assertions must not leave the suite showing all-green.
+    The mode itself is set at startup through JIMMY_TEST_TX_MODE (see
+    CALL_CQ_SCENARIOS). This only confirms it took: a scenario that quietly
+    skipped its assertions must not leave the suite showing all-green.
     """
-    if switch_to_call_cq(v):
-        return True
-    v._report(False, f"{label}: could not switch Jimmy to Call CQ mode (Alt+C)")
+    for _ in range(10):
+        if "cq mode" in v.status_text().lower():
+            return True
+        time.sleep(0.5)
+    v._report(False, f"{label}: Jimmy did not start in Call CQ mode "
+                     f"(JIMMY_TEST_TX_MODE), status='{v.status_text()}'")
     return False
 
 
@@ -1020,6 +938,13 @@ SCENARIOS = [
 
 
 def main():
+    # Get off the operator's desktop before starting anything: this suite opens
+    # and closes a Jimmy window per scenario, which otherwise takes focus each
+    # time and makes the machine unusable until the run finishes.
+    code = JTD.relaunch_on_private_desktop()
+    if code is not None:
+        sys.exit(code)
+
     # Same production-safety refusal as JimmyReplay.main(): this driver sends
     # simulated decodes that Jimmy will log for real unless it is isolated.
     if not os.environ.get("JIMMY_TEST_DB_PATH"):
