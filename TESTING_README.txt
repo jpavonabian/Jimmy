@@ -41,12 +41,13 @@ Both suites:
   - Python 3.6 or later (for Suite 2 only).
 
 Suite 2 only:
-  - Jimmy must be running (Debug build).
-  - WSJT-X must be closed.
-  - In Jimmy: set mode to CQ.
-  - In Jimmy: enable Advanced Call Layout (Options dialog).
-    This bypasses T/R period gating so the test messages arrive
-    in both even and odd periods without being filtered out.
+  - A Debug build of Jimmy (the scripts start and stop it for you).
+  - WSJT-X must be closed, and so must Jimmy: the scripts own the
+    Jimmy process, and both share WSJT-X's UDP port.
+  - Settings are seeded, not read from your own Jimmy.ini. That
+    covers CQ mode and Advanced Call Layout, which the tests need
+    (the latter bypasses T/R period gating so test messages arrive
+    in both even and odd periods without being filtered out).
 
 
 3. HOW TO TEST SAFELY
@@ -124,18 +125,25 @@ What it tests (current groups):
     Verifies K4YT IS re-queued (old guard that blocked this is gone).
 
 How to run:
-  1. Close WSJT-X.
-  2. Start Jimmy (Debug build).
-  3. Set Jimmy mode to CQ.
-  4. Enable Advanced Call Layout in Options.
-  5. Double-click run_replay_tests.bat
+  1. Close WSJT-X and Jimmy.
+  2. Double-click run_replay_tests.bat
      or type: run_replay_tests
 
-Jimmy does not need to be connected to WSJT-X. The replay script
-acts as a simulated WSJT-X and completes the handshake itself.
+The script starts Jimmy itself, in test mode, and closes it again
+at the end. Jimmy does not need to be connected to WSJT-X: the
+replay script acts as a simulated WSJT-X and completes the
+handshake itself.
 
-If Jimmy is not running, the script still executes but skips all
-UI assertions and prints "(Verifier was not available)".
+Both replay suites run Jimmy on a private Windows desktop, so its
+windows never appear on yours and never take focus -- you can keep
+working while a suite runs. You just cannot run Jimmy or WSJT-X
+themselves at the same time. Console output still appears in your
+window as usual. If the private desktop cannot be created the run
+carries on visibly, with a warning.
+
+If the verifier cannot find Jimmy's window, the script still runs
+the sequence but skips the UI assertions and says so rather than
+reporting a pass.
 
 
 6. WHAT PASS AND FAIL MEAN

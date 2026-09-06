@@ -1,6 +1,18 @@
 @echo off
 setlocal
 
+rem -- Get off the operator's desktop before anything opens a window. This suite
+rem    starts Jimmy itself (below), so a Python-level relaunch inside JimmyReplay.py
+rem    could not move it -- the whole script has to move, and everything it starts,
+rem    Jimmy included, inherits the private desktop from it. See JimmyTestDesktop.py.
+rem    Skipped when Python is missing, so the friendly check further down still runs.
+if defined JIMMY_TEST_DESKTOP goto :on_desktop
+where python >nul 2>&1
+if errorlevel 1 goto :on_desktop
+python "%~dp0JimmyTestDesktop.py" "%~f0" %*
+exit /b %ERRORLEVEL%
+:on_desktop
+
 rem -- Safety: never let replay testing touch the real logbook or real online
 rem    services. This script is the ONLY supported way to run replay tests --
 rem    it always forces an isolated test database and always checks for a

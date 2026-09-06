@@ -23,6 +23,17 @@ interactive input desktop, never to a private one. Nothing here may depend on
 it -- see JIMMY_TEST_TX_MODE in WsjtxClient.CheckActive, which replaced the
 suite's Alt+C injection for exactly this reason.
 
+There are two ways in, because the two suites spawn Jimmy from different places:
+
+  relaunch_on_private_desktop()  -- called from Python by the suite that starts
+      its own Jimmy per scenario (JimmyReplayAutoReply). Relaunching the runner
+      puts every Jimmy it spawns on the desktop with it.
+
+  python JimmyTestDesktop.py <command...>  -- for the suite whose .bat starts
+      Jimmy itself (run_replay_tests.bat). A Python-level relaunch cannot move a
+      sibling the .bat already launched, so the whole .bat is what has to move;
+      everything it starts, Jimmy included, inherits the desktop from it.
+
 Isolation is best-effort: if the desktop cannot be created the runner carries on
 where it is, with a warning, rather than refusing to test.
 """
@@ -102,10 +113,25 @@ def relaunch_on_private_desktop():
     the desktop could not be set up and running visibly beats not running. A
     number means the child ran to completion and the caller should exit with it.
     """
+    return run_on_private_desktop([sys.executable] + sys.argv)
+
+
+def run_on_private_desktop(argv):
+    """Run one command on a private desktop and return its exit code, or None.
+
+    None means "the caller should just carry on where it is" -- see
+    relaunch_on_private_desktop. A .bat or .cmd is run through the command
+    processor, since CreateProcess cannot start one directly.
+    """
     if os.name != "nt":
         return None
     if os.environ.get(_GUARD_VAR):
         return None
+    if not argv:
+        return None
+
+    if argv[0].lower().endswith((".bat", ".cmd")):
+        argv = [os.environ.get("COMSPEC", "cmd.exe"), "/c"] + list(argv)
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -121,7 +147,7 @@ def relaunch_on_private_desktop():
               f"(error {ctypes.get_last_error()}); running on this desktop instead.")
         return None
 
-    cmdline = " ".join(_quote(a) for a in [sys.executable] + sys.argv)
+    cmdline = " ".join(_quote(a) for a in argv)
 
     si = _StartupInfoW()
     si.cb = ctypes.sizeof(si)
@@ -163,3 +189,20 @@ def relaunch_on_private_desktop():
     # our handle is what lets that happen.
     user32.CloseDesktop(hdesk)
     return int(code.value)
+
+
+if __name__ == "__main__":
+    # Used by run_replay_tests.bat to move itself, and therefore the Jimmy it
+    # starts, onto the private desktop. Nothing to run means nothing to do.
+    if len(sys.argv) < 2:
+        print("usage: python JimmyTestDesktop.py <command> [args...]")
+        sys.exit(2)
+    rc = run_on_private_desktop(sys.argv[1:])
+    if rc is None:
+        # Could not isolate: run it here rather than not at all. The guard
+        # variable keeps the child from trying to relaunch itself again.
+        import subprocess
+        env = dict(os.environ)
+        env[_GUARD_VAR] = DESKTOP_NAME
+        rc = subprocess.call(sys.argv[1:], env=env)
+    sys.exit(rc)
