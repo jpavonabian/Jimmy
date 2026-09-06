@@ -2591,6 +2591,9 @@ namespace WSJTX_Controller
         // user-triggered action, not a background schedule, so "since I started
         // Jimmy" is the meaningful window, not "ever."
         public DateTime? lastLotwUploadTrigger;
+        //set when the WSJT-X half of a LoTW upload was held back because a QSO was in
+        //progress; SetCallInProg fires it once the QSO is over. See UploadLotw.
+        private bool lotwUploadPending = false;
 
         // Alt+N: Walk Call Filter order (outer), then rank order within each category (inner).
         // The first category in callingEnabled that has a queued call wins; within that category,
@@ -2924,6 +2927,17 @@ namespace WSJTX_Controller
             callInProg = call;
             UpdateDblClkTip();
             UpdateCallInProg();
+
+            //a LoTW upload held back because a QSO was in progress (see UploadLotw). The
+            //command makes WSJT-X clear its DX call and drop Tx, which is harmless now that
+            //there is no contact to lose.
+            if (call == null && lotwUploadPending)
+            {
+                lotwUploadPending = false;
+                DebugOutput($"{spacer}UploadLotw: QSO over, starting the deferred LoTW upload");
+                StartUploadLotw();
+                lastLotwUploadTrigger = DateTime.Now;
+            }
         }
 
         public void EnableTx()

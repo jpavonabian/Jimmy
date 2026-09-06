@@ -171,8 +171,25 @@ namespace WSJTX_Controller
             HaltTuning();
             if (ctrl.lotwUploadEnabled)
             {
-                StartUploadLotw();
-                lastLotwUploadTrigger = DateTime.Now;
+                // WSJT-X answers this command by clearing its DX call and dropping Tx -- in
+                // mid-QSO too, which throws the contact away. Observed on air 2026-09-06:
+                // pressing this while calling IW9FRA killed that exchange outright (and, before
+                // HandleUnsolicitedTxHalt existed, left Jimmy stranded on it for 14 minutes).
+                //
+                // So hold the WSJT-X half until the QSO is over -- SetCallInProg fires it. The
+                // catch-up below has no such side effect and runs either way, so one key press
+                // still does everything it safely can, immediately.
+                if (callInProg != null)
+                {
+                    lotwUploadPending = true;
+                    DebugOutput($"{Time()} UploadLotw deferred, callInProg:'{callInProg}'");
+                    StatusView.ShowMessage("LoTW upload queued until QSO ends", false);
+                }
+                else
+                {
+                    StartUploadLotw();
+                    lastLotwUploadTrigger = DateTime.Now;
+                }
             }
             RunUploadCatchUp();
             return true;
