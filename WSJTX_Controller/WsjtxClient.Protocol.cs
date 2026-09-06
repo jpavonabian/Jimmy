@@ -1054,6 +1054,23 @@ namespace WSJTX_Controller
                                     Console.Beep();
                                 }
                             }
+                            else if (!wsjtxTxEnableButton)
+                            {
+                                //The operator unticked Enable Tx in WSJT-X while Jimmy had Tx on.
+                                //Same hang as an unsolicited drop: with Tx off no Tx start/end events
+                                //arrive, so xmitCycleCount never advances and the call in progress
+                                //never times out. It cures itself when the box is ticked again, but
+                                //until then Jimmy waits on a transmission that cannot happen.
+                                //
+                                //Not the same answer as HandleUnsolicitedTxHalt, though: this is the
+                                //operator asking for Tx to stop, so sync the belief and pause --
+                                //exactly what the TxHaltClk branch above does -- rather than
+                                //restarting the queue and turning Tx straight back on, which would
+                                //fight them for their own button.
+                                DebugOutput($"{spacer}operator disabled Tx in WSJT-X, callInProg:'{callInProg}'");
+                                txEnabled = false;        //sync belief -- WSJT-X halted Tx, not Jimmy
+                                Pause(false, true);       //WSJT-X already halted Tx
+                            }
                         }
                     }
 

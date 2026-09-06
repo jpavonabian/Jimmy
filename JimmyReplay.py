@@ -286,6 +286,27 @@ class JimmyVerifier:
         calllist, _ = self._live_listboxes()
         return _read_listbox(calllist) if calllist else []
 
+    def debug_flag(self, prefix):
+        """One of Jimmy's small debug labels, e.g. debug_flag('txEn:') -> 'T'/'F'.
+
+        Jimmy's own belief about whether Tx is enabled, and WSJT-X's Enable Tx button
+        state ('En but:'), are not otherwise visible from outside -- yet they are
+        exactly what the Tx-belief bugs are about, so an assertion on the queue or the
+        status line cannot tell a fixed Jimmy from a broken one.
+
+        UpdateDebug only writes these labels when Jimmy is running with debug on, so a
+        scenario that reads them has to seed debug=True. Returns None when the label is
+        not found, which a caller should treat as a failed read, not as a value.
+        """
+        if not self._jhwnd:
+            return None
+        for h in _all_descendants(self._jhwnd):
+            if 'STATIC' in _cls(h):
+                t = _read_text(h)
+                if t.startswith(prefix):
+                    return t[len(prefix):].strip()
+        return None
+
     def log_items(self):
         _, loglist = self._live_listboxes()
         return _read_listbox(loglist) if loglist else []

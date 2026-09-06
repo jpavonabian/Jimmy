@@ -295,6 +295,21 @@ def require_call_cq(v, label):
     return False
 
 
+def check_debug_flag(v, prefix, expected, label):
+    """Assert on one of Jimmy's debug labels (see JimmyVerifier.debug_flag).
+
+    Needs debug=True seeded for the scenario, otherwise UpdateDebug never writes
+    the label and the read comes back stale or empty.
+    """
+    got = None
+    for _ in range(10):
+        got = v.debug_flag(prefix)
+        if got == expected:
+            break
+        time.sleep(0.5)
+    v._report(got == expected, label, f"{prefix} {got}")
+
+
 def check_status_contains_nospace(v, fragment, label):
     """Callsigns are spelled out letter-by-letter in the status text for screen
     readers ('W 7 P I C K'), so compare with whitespace removed."""
@@ -922,6 +937,47 @@ def scenario_recent_qso(sock, v):
                 "W7OTHER", "AR63: an unworked station is still admitted"))
 
 
+def scenario_operator_disables_tx(sock, v):
+    """The operator unticking Enable Tx in WSJT-X must sync Jimmy's belief.
+
+    Jimmy tracks whether it asked for Tx separately from what WSJT-X reports. When
+    the operator turns Tx off at WSJT-X's own button while Jimmy has a call in
+    progress, Jimmy used to keep believing Tx was on -- and with Tx off no Tx
+    start/end events arrive, so the repeat count cannot advance and the call never
+    times out. It cures itself when the operator ticks the box again, but until
+    then Jimmy waits for a transmission that cannot happen.
+
+    Neither the queue nor the status line distinguishes that from a healthy Jimmy,
+    so this asserts on the debug label carrying the belief itself -- hence
+    debug=True in this scenario's settings.
+    """
+    JR.send(sock,
+            "CQ from the station Jimmy will call: CQ W7CLICK EM63",
+            "Top of the queue, so it is the one auto-selected",
+            JR.build_enqueue("CQ W7CLICK EM63", since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_contains(
+                "W7CLICK", "AR64: station admitted"))
+
+    drive_decode_cycle(sock)
+    v.check_queue_not_contains(
+        "W7CLICK", "AR65: station auto-selected and now the call in progress")
+
+    # Jimmy enabled Tx to call it; WSJT-X now reports that back.
+    sock.sendto(JR.build_status(tx_enabled=True, tx_enable_button=True),
+                (JR.JIMMY_HOST, JR.JIMMY_PORT))
+    time.sleep(1.5)
+    check_debug_flag(v, "txEn:", "T", "AR66: Jimmy believes Tx is enabled while calling")
+
+    # The operator unticks Enable Tx in WSJT-X: button state off, and the click flag
+    # set, which is what separates this from WSJT-X dropping Tx on its own.
+    print("        (operator unticks Enable Tx in WSJT-X...)")
+    sock.sendto(JR.build_status(tx_enabled=False, tx_enable_button=False, tx_enable_clk=True),
+                (JR.JIMMY_HOST, JR.JIMMY_PORT))
+    time.sleep(2.0)
+
+    check_debug_flag(v, "txEn:", "F", "AR67: Jimmy's belief follows the operator's click")
+
+
 SCENARIOS = [
     ("open", "mode on, no filters -- replies to everyone",
      {}, scenario_open),
@@ -972,6 +1028,10 @@ SCENARIOS = [
      {}, scenario_wsjtx_drops_tx),
     ("recent-qso", "mode on -- a station just logged is not called again straight away",
      {}, scenario_recent_qso),
+    # debug=True: this scenario asserts on Jimmy's own Tx-belief label, which
+    # UpdateDebug only writes when debug is on.
+    ("operator-disables-tx", "mode on -- operator unticking Enable Tx syncs Jimmy's belief",
+     {"debug": "True"}, scenario_operator_disables_tx),
 ]
 
 
