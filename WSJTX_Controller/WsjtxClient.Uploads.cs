@@ -17,6 +17,7 @@ namespace WSJTX_Controller
             if (dxCall != null && !logList.Contains(dxCall))
             {
                 logList.Add(dxCall);
+                loggedTimeDict[dxCall] = DateTime.UtcNow;
                 loggedCall = dxCall;
                 lCall = dxCall;
                 ShowLogged();

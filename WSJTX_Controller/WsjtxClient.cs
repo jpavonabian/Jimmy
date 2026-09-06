@@ -161,6 +161,9 @@ namespace WSJTX_Controller
         private string tCall = null;            //call sign being processed at timeout or completed
         private string txMsg = null;            //msg for the most-recent Tx
         internal List<string> logList = new List<string>();      //calls logged for current mode/band for this session
+        //when each of those QSOs was logged, for the recently-worked check in AddSelectedCall.
+        //Missing entries fail open: the call is admitted, exactly as before this existed.
+        internal Dictionary<string, DateTime> loggedTimeDict = new Dictionary<string, DateTime>();
 
         // WSJT-X sends both QsoLoggedMessage and LoggedAdifMessage for every logged QSO.
         // Either one alone is enough to record the QSO and refresh awards (see
@@ -280,6 +283,12 @@ namespace WSJTX_Controller
         // one: a single dead cycle is normal QSB, and abandoning on it would throw away
         // exactly the marginal DX this mode is meant to work.
         private const int AutoReplyStalledCycles = 2;
+        // How long a station stays off-limits after Jimmy logs a QSO with it. Guards
+        // against re-opening a QSO that has only just finished; it is not an
+        // already-worked filter (that is NewCallsOnly, and it stays the operator's
+        // choice). Ten minutes is well past the CQ burst a station puts out right after
+        // signing off, and still lets a genuine later repeat contact happen.
+        private const int RecentQsoMinutes = 10;
 
         //for status display only
         private string curTxPayload = null;
@@ -2213,6 +2222,7 @@ namespace WSJTX_Controller
             dxCall = null;
             xmitCycleCount = 0;
             logList.Clear();        //can re-log on new mode, band, or session
+            loggedTimeDict.Clear();
             ShowLogged();
             UpdateModeVisible();
             UpdateModeSelection();
@@ -2480,6 +2490,7 @@ namespace WSJTX_Controller
             DebugOutput($"{spacer}QSO logged: call'{call}' consecCqCount:0 consecTimeoutCount:0 consecTxCount:0");
             UpdateCallInProg();
             logList.Add(call);
+            loggedTimeDict[call] = DateTime.UtcNow;
             ShowLogged();
             loggedCall = call;
             lCall = call;

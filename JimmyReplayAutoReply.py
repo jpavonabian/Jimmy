@@ -886,6 +886,42 @@ def scenario_wsjtx_drops_tx(sock, v):
         "W7AFTER", "AR60: the waiting station left the queue as the new call in progress")
 
 
+def scenario_recent_qso(sock, v):
+    """A station just logged must not be called again on its very next CQ.
+
+    Reproduces 2026-09-06: TI5RR was logged at 07:05:43, called CQ at 07:05:45, and
+    by 07:06:00 Jimmy was sending it a grid again -- a duplicate QSO nobody asked
+    for, while the station was already answering somebody else.
+
+    The guard is about the minutes right after a signoff, not about repeat contacts
+    in general, so the second half checks it stayed narrow: another station, never
+    worked, must still be admitted in the same breath.
+    """
+    JR.send(sock,
+            f"QsoLoggedMessage: W7JUST logged",
+            "The QSO Jimmy has just finished",
+            JR.build_qso_logged("W7JUST"),
+            delay=2.0,
+            verify_fn=lambda: v.check_log_contains(
+                "W7JUST", "AR61: the finished QSO reached the log"))
+
+    JR.send(sock,
+            "CQ from the station just logged: CQ W7JUST EM63",
+            "Seconds after signing off with it -- must NOT be queued again",
+            JR.build_enqueue("CQ W7JUST EM63", is_new_call=False,
+                             since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_not_contains(
+                "W7JUST", "AR62: station just logged is not re-queued on its next CQ"))
+
+    JR.send(sock,
+            "CQ from a station never worked: CQ W7OTHER EM63",
+            "The guard must not touch anybody else",
+            JR.build_enqueue("CQ W7OTHER EM63",
+                             since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_contains(
+                "W7OTHER", "AR63: an unworked station is still admitted"))
+
+
 SCENARIOS = [
     ("open", "mode on, no filters -- replies to everyone",
      {}, scenario_open),
@@ -934,6 +970,8 @@ SCENARIOS = [
      {}, scenario_busy_station),
     ("wsjtx-drops-tx", "mode on -- WSJT-X dropping Tx unasked does not strand the call",
      {}, scenario_wsjtx_drops_tx),
+    ("recent-qso", "mode on -- a station just logged is not called again straight away",
+     {}, scenario_recent_qso),
 ]
 
 

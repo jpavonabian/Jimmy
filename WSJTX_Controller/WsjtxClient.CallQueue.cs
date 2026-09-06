@@ -225,6 +225,36 @@ namespace WSJTX_Controller
                     return;
                 }
 
+                // Recently worked: never re-open a QSO that has only just finished.
+                //
+                // Simple Autoreply replaces the already-worked block above with its own
+                // NewCallsOnly switch, which is off by default -- so a station Jimmy has just
+                // signed off with goes straight back into the queue on its very next CQ.
+                // Observed on air 2026-09-06: TI5RR was logged at 07:05:43, called CQ at
+                // 07:05:45, and by 07:06:00 Jimmy was sending it a grid again, opening a
+                // duplicate QSO while the station was already answering somebody else.
+                //
+                // This is a different question from the one NewCallsOnly answers. That one is
+                // about repeat contacts in general ("worked them last month, work them again"),
+                // which stays the operator's choice and is untouched here. This is about the
+                // minutes right after a signoff, where a second contact is never what anyone
+                // wanted -- so it applies in both modes.
+                //
+                // Deliberately not applied to a station calling US: those decodes take the
+                // toMyCall branch in ProcessDecodeMsg and never reach this method, so a station
+                // that missed our 73 and calls again is still answered. Manual selection is
+                // likewise unaffected -- this whole block is inside the AutoGen path.
+                DateTime loggedAt;
+                if (loggedTimeDict.TryGetValue(deCall, out loggedAt))
+                {
+                    double agoMin = (DateTime.UtcNow - loggedAt).TotalMinutes;
+                    if (agoMin < RecentQsoMinutes)
+                    {
+                        DebugOutput($"{spacer}AddSelectedCall: '{deCall}' logged {agoMin * 60:F0}s ago, not re-calling within {RecentQsoMinutes} min");
+                        return;
+                    }
+                }
+
                 if (IsBlocked(deCall))
                 {
                     if (debugDetail) DebugOutput($"{spacer}AddSelectedCall rejected, call blocked");
