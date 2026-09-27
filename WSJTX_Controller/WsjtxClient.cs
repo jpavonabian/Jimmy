@@ -288,7 +288,19 @@ namespace WSJTX_Controller
         // already-worked filter (that is NewCallsOnly, and it stays the operator's
         // choice). Ten minutes is well past the CQ burst a station puts out right after
         // signing off, and still lets a genuine later repeat contact happen.
-        private const int RecentQsoMinutes = 10;
+        // JIMMY_TEST_RECENT_QSO_MINUTES (test mode only) lets the replay suite shorten it,
+        // so a scenario can reach what happens after it expires without waiting ten minutes.
+        private static readonly int RecentQsoMinutes = ReadRecentQsoMinutes();
+
+        private static int ReadRecentQsoMinutes()
+        {
+            int minutes;
+            if (TestModeGuard.IsTestMode
+                && int.TryParse(Environment.GetEnvironmentVariable("JIMMY_TEST_RECENT_QSO_MINUTES"), out minutes)
+                && minutes >= 0)
+                return minutes;
+            return 10;
+        }
 
         //for status display only
         private string curTxPayload = null;

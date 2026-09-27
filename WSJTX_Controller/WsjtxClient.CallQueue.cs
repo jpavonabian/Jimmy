@@ -255,6 +255,28 @@ namespace WSJTX_Controller
                     }
                 }
 
+                // Already worked on this band this session: Simple Autoreply never auto-calls
+                // the same station twice on one band in one session, whatever NewCallsOnly says.
+                //
+                // The window above only covers the CQ burst right after a signoff. Observed on
+                // air 2026-09-27: 3A2MW was logged at 12:17:57 and was still calling CQ at
+                // 12:30:27, 12.5 minutes later. The window had expired, and the "DXCC new or
+                // unconfirmed" filter still counted Monaco as needed, because the confirmation
+                // for the QSO just made had not arrived yet (it always comes later). Jimmy called
+                // it again and kept calling until the operator changed band.
+                // A second contact on the same band never brings that confirmation any sooner.
+                //
+                // logList is cleared on a band, mode or session change, so repeat contacts on
+                // another band or another day, which NewCallsOnly governs, are untouched.
+                // A station calling US is still answered. The TO_MYCALL check is defensive,
+                // because that branch normally never reaches this method.
+                if (ctrl.AutoReply.Enabled && emsg.Category != CallCategory.TO_MYCALL
+                    && logList.Contains(deCall))
+                {
+                    DebugOutput($"{spacer}AddSelectedCall: '{deCall}' already logged on this band this session, not re-calling");
+                    return;
+                }
+
                 if (IsBlocked(deCall))
                 {
                     if (debugDetail) DebugOutput($"{spacer}AddSelectedCall rejected, call blocked");

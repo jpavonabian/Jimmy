@@ -90,12 +90,20 @@ CALL_CQ_SCENARIOS = {
     "accepted-caller-cq",
 }
 
+# Scenarios that need the ten-minute recently-logged window already expired, so
+# they can check what stops a repeat call after it (see WsjtxClient.RecentQsoMinutes).
+RECENT_QSO_EXPIRED_SCENARIOS = {
+    "worked-this-session",
+}
+
 
 def launch_jimmy(ini_path, scenario=None):
     env = dict(os.environ)
     env["JIMMY_TEST_INI_PATH"] = ini_path
     if scenario in CALL_CQ_SCENARIOS:
         env["JIMMY_TEST_TX_MODE"] = "CALL_CQ"
+    if scenario in RECENT_QSO_EXPIRED_SCENARIOS:
+        env["JIMMY_TEST_RECENT_QSO_MINUTES"] = "0"
     return subprocess.Popen([JIMMY_EXE], cwd=os.path.dirname(JIMMY_EXE), env=env)
 
 
@@ -937,6 +945,44 @@ def scenario_recent_qso(sock, v):
                 "W7OTHER", "AR63: an unworked station is still admitted"))
 
 
+def scenario_worked_this_session(sock, v):
+    """A station already logged on this band this session is never auto-called again.
+
+    Reproduces 2026-09-27: 3A2MW was logged at 12:17:57 and was still calling CQ at
+    12:30:27. By then the ten-minute recently-logged window had run out, and with
+    the "DXCC new or unconfirmed" filter Monaco still counted as needed, because the
+    confirmation of the QSO just made had not arrived yet. Jimmy called it again,
+    over and over, until the operator changed band.
+
+    The window is shortened to zero for this scenario (JIMMY_TEST_RECENT_QSO_MINUTES),
+    so the window cannot be what keeps the station out. The second half checks the guard
+    is narrow: a station never worked must still be admitted.
+    """
+    JR.send(sock,
+            "QsoLoggedMessage: W7DUPE logged",
+            "The QSO already made on this band",
+            JR.build_qso_logged("W7DUPE"),
+            delay=2.0,
+            verify_fn=lambda: v.check_log_contains(
+                "W7DUPE", "AR68: the finished QSO reached the log"))
+
+    JR.send(sock,
+            "CQ from the station already logged: CQ W7DUPE EM63",
+            "Recently-logged window already expired -- must still NOT be queued",
+            JR.build_enqueue("CQ W7DUPE EM63", is_new_call=False,
+                             since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_not_contains(
+                "W7DUPE", "AR69: station worked this session is not re-queued"))
+
+    JR.send(sock,
+            "CQ from a station never worked: CQ W7FRESH EM63",
+            "The guard must not touch anybody else",
+            JR.build_enqueue("CQ W7FRESH EM63",
+                             since_midnight_ms=now_since_midnight_ms()),
+            verify_fn=lambda: v.check_queue_contains(
+                "W7FRESH", "AR70: an unworked station is still admitted"))
+
+
 def scenario_operator_disables_tx(sock, v):
     """The operator unticking Enable Tx in WSJT-X must sync Jimmy's belief.
 
@@ -1028,6 +1074,8 @@ SCENARIOS = [
      {}, scenario_wsjtx_drops_tx),
     ("recent-qso", "mode on -- a station just logged is not called again straight away",
      {}, scenario_recent_qso),
+    ("worked-this-session", "mode on -- a station logged on this band this session is not called again",
+     {}, scenario_worked_this_session),
     # debug=True: this scenario asserts on Jimmy's own Tx-belief label, which
     # UpdateDebug only writes when debug is on.
     ("operator-disables-tx", "mode on -- operator unticking Enable Tx syncs Jimmy's belief",
