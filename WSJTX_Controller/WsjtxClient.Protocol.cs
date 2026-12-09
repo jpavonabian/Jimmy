@@ -1548,7 +1548,7 @@ namespace WSJTX_Controller
         private bool DetectUdpSettings(out IPAddress ipa, out int prt, out bool mul)
         {
             //use WSJT-X.ini file for settings
-            string pgmNameWsjtx = "WSJT-X";
+            string pgmNameWsjtx = wsjtxInstance;
             string pathWsjtx = $"{Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}\\{pgmNameWsjtx}";
             string pathFileNameExtWsjtx = pathWsjtx + "\\" + pgmNameWsjtx + ".ini";
 
@@ -1589,12 +1589,42 @@ namespace WSJTX_Controller
             return true;
         }
 
+        //WSJT-X started with --rig-name=NAME is a separate instance: its application name is
+        //"WSJT-X - NAME", which names its lock file in %TEMP% and its settings folder/ini.
+        private const string WsjtxDefaultInstance = "WSJT-X";
+        private string wsjtxInstance = WsjtxDefaultInstance;
+
+        //Pick the running instance: the default one if present, else the first --rig-name one.
+        private static string FindWsjtxInstance()
+        {
+            try
+            {
+                string tmp = Path.GetTempPath();
+                if (File.Exists(Path.Combine(tmp, WsjtxDefaultInstance + ".lock"))) return WsjtxDefaultInstance;
+
+                return Directory.GetFiles(tmp, WsjtxDefaultInstance + " - *.lock")
+                    .Select(f => Path.GetFileNameWithoutExtension(f))
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private bool IsWsjtxRunning()
         {
-            string file = "WSJT-X.lock";
-            string pathFileNameExt = $"{Path.GetTempPath()}{file}";
-            //string linuxPathFileNameExt = "Z:\\tmp\\WSJT-X.lock";     //wine/linux testing
-            return File.Exists(pathFileNameExt) /*|| File.Exists(linuxPathFileNameExt)*/;     //wine/linux testing
+            if (WsjtxMessage.NegoState == WsjtxMessage.NegoStates.WAIT)
+            {
+                //not connected: (re)select the instance to connect to
+                string inst = FindWsjtxInstance();
+                if (inst == null) return false;
+                wsjtxInstance = inst;
+                return true;
+            }
+            //connected: the instance we chose must still be running
+            return File.Exists(Path.Combine(Path.GetTempPath(), wsjtxInstance + ".lock"));
         }
 
         //must call only when in WAIT state

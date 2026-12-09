@@ -334,7 +334,7 @@ namespace WSJTX_Controller
 
         private void DeleteLotwCsv()
         {
-            string pgmNameWsjtx = "WSJT-X";
+            string pgmNameWsjtx = wsjtxInstance;
             string pathWsjtx = $"{Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}\\{pgmNameWsjtx}";
             string pathFileNameExt = pathWsjtx + "\\" + "lotw-user-activity.csv";
 
